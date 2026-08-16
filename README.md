@@ -215,3 +215,25 @@ The interactive dashboard transforms raw match data into actionable sports analy
 ```bash
    python main.py
 ``` 
+
+## Orchestration
+
+The pipeline now runs automated and orchestrated via Apache Airflow (Docker), instead of
+being triggered manually via `python main.py`.
+
+- **Schedule:** runs automatically once every 24 hours (`@daily`)
+- **Tasks:** Extract → Transform → Load, each isolated with its own retry logic and
+  execution history, visible in the Airflow UI
+- **Resilience:** if the extract step fails (e.g., live API access is limited), the
+  pipeline continues automatically using the last valid local snapshot, instead of
+  stopping the whole process
+- **Manual runs:** can also be triggered on-demand from the Airflow UI at any time,
+  independent of the daily schedule
+
+Run locally with:
+\`\`\`bash
+docker compose up airflow-init
+docker compose up -d
+\`\`\`
+Then visit `localhost:8080` to view, activate, and trigger the DAG
+(`world_cup_etl_pipeline`).
