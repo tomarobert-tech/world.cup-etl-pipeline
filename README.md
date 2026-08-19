@@ -237,3 +237,29 @@ docker compose up -d
 \`\`\`
 Then visit `localhost:8080` to view, activate, and trigger the DAG
 (`world_cup_etl_pipeline`).
+
+## Cloud Database Migration
+
+The PostgreSQL database has been migrated from a local instance to a managed cloud
+instance on **Supabase**, making the pipeline fully deployable and accessible from
+anywhere, not just the local machine it was built on.
+
+- **Connection method:** Session Pooler (IPv4-compatible), instead of Supabase's default
+  direct connection, which is IPv6-only and can fail on networks without IPv6 support.
+- **Impact on orchestration:** Removes the need for local-network workarounds
+  (e.g., `host.docker.internal`) previously required for the Airflow containers to reach
+  a locally-hosted database — the cloud endpoint is reachable identically from any
+  environment.
+- **Schema:** The same normalized Star Schema (`echipe`, `meciuri_world_cup`) was
+  recreated on the cloud instance via Supabase's SQL Editor, using the existing
+  `upgrade_baza_date.sql` script — no changes to the data model itself.
+
+Update your `.env` (and, if running via Airflow, the `docker-compose.yaml` environment
+variables) with your own Supabase Session Pooler credentials:
+
+```env
+DB_USER=postgres.<your-project-ref>
+DB_PASSWORD=<your-database-password>
+DB_HOST=aws-0-<region>.pooler.supabase.com
+DB_PORT=5432
+DB_DATABASE=postgres
