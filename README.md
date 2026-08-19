@@ -8,8 +8,6 @@ An end-to-end Data Engineering project that simulates a production-ready hybrid 
 
 The pipeline follows a simple 3-step ETL process:
 
-## Project Architecture (Data Flow)
-
 ```
 [API / JSON Files]
          │
@@ -41,6 +39,8 @@ The pipeline follows a simple 3-step ETL process:
 * **Language:** Python 3.x
 * **Data Manipulation:** Pandas
 * **Database & ORM:** PostgreSQL / SQLAlchemy
+* **Cloud Database:** Supabase (managed PostgreSQL, IPv4 Session Pooler)
+* **Orchestration:** Apache Airflow (Docker) — automated daily scheduling, retries, and execution history
 * **Visualization:** Power BI Desktop (Dark Mode, Containerized Layout)
 * **Environment & Security:** `python-dotenv` for isolating API credentials
 
@@ -58,7 +58,7 @@ The pipeline follows a simple 3-step ETL process:
 * Implements dynamic conditional logic to flag tight knockout matches that went into extra time or penalties (`meci_cu_prelungiri`).
 
 ### 3. Load
-* Connects securely to a local **PostgreSQL** database using `SQLAlchemy`.
+* Connects securely to a PostgreSQL database using `SQLAlchemy` (originally a local instance, now migrated to a managed cloud instance — see **Cloud Database Migration** below).
 * Automates database connection pooling and executes efficient data loading into relational schemas.
 
 ---
@@ -79,8 +79,8 @@ INNER JOIN echipe eg ON m.id_echipa_gazda = eg.id_echipa
 INNER JOIN echipe eo ON m.id_echipa_oaspete = eo.id_echipa
 ORDER BY m.eficienta_atac DESC
 LIMIT 5;
+```
 
-``` 
 ### 2. Avarage goals scored by competition phase
 ```sql
 SELECT  
@@ -89,8 +89,8 @@ SELECT
     ROUND(AVG(eficienta_atac), 2) AS medie_goluri_pe_meci
 FROM meciuri_world_cup
 GROUP BY faza_competitie;
-
 ```
+
 ### 3. Home teams that scored above the overall tournament average
 ```sql
 SELECT 
@@ -102,8 +102,8 @@ INNER JOIN echipe eg ON m.id_echipa_gazda = eg.id_echipa
 GROUP BY eg.nume_echipa
 HAVING AVG(m.goluri_gazda) > (SELECT AVG(goluri_gazda) FROM meciuri_world_cup)
 ORDER BY total_goluri_acasa DESC;
-
 ```
+
 ### 4. Phase-Isolated Goal Rankings (Tracks and ranks the most explosive matches isolated inside each individual tournament phase, filtering out everything except the Top 2 matches per stage.)
 ```sql
 WITH meciuri_rankate AS (
@@ -122,8 +122,8 @@ WITH meciuri_rankate AS (
 )
 SELECT * FROM meciuri_rankate 
 WHERE pozitie_top <= 2;
-
 ```
+
 ### 5. Cumulative Team Performance Ledger (Aggregates and merges separate metrics for home and away profiles into a unified database leaderboard, demonstrating advanced dataset blending without data loss.)
 ```sql
 WITH goluri_acasa AS (
@@ -139,11 +139,10 @@ FROM echipe e
 LEFT JOIN goluri_acasa ga ON e.id_echipa = ga.id_echipa
 LEFT JOIN goluri_deplasare gd ON e.id_echipa = gd.id_echipa
 ORDER BY total_goluri_marcate DESC;
-
 ```
 
 ### UPGRADE
-To implement industry best practices and ensure data integrity, the PostgreSQL database has been upgraded from a flat table structure to a **Normalized Relational Schema** (Star Schema approach). 
+To implement industry best practices and ensure data integrity, the PostgreSQL database has been upgraded from a flat table structure to a **Normalized Relational Schema** (Star Schema approach).
 
 ### Schema Overview
 - **Dimension Table (`echipe`):** Stores unique participating countries to eliminate data redundancy and prevent text-spelling duplication.
@@ -174,11 +173,13 @@ To implement industry best practices and ensure data integrity, the PostgreSQL d
     |    | meci_cu_prelungiri (BOOLEAN)         |
     |    | scor_final_detaliat (VARCHAR)        |
     +-----------------------------------+
- ```   
+```
+
 ### Core Technical Advantages:
 1. **Storage Optimization:** Numeric IDs (`INT`) consume significantly less disk space compared to repeated long text strings (`VARCHAR`).
 2. **Query Performance:** PostgreSQL indexes and filters numerical keys much faster than text matching.
 3. **Data Integrity:** Strict database constraints prevent any accidental data corruption or inconsistent entries.
+
 ---
 
 ## Power BI Business Insights & Analytics
@@ -196,66 +197,62 @@ The interactive dashboard transforms raw match data into actionable sports analy
 
 1. **Clone the repository:**
 ```bash
-   git clone [https://github.com/tomarobert-tech/world.cup-etl-pipeline.git](https://github.com/tomarobert-tech/world.cup-etl-pipeline.git)
-   cd world.cup-etl-pipeline
+git clone https://github.com/tomarobert-tech/world.cup-etl-pipeline.git
+cd world.cup-etl-pipeline
 ```
+
 2. **Install dependencies:**
 ```bash
-   pip install -r requirements.txt
+pip install -r requirements.txt
 ```
+
 3. **Configure your Database:**
-* Create a .env file in the root folder with your PostgreSQL credentials:
-   DB_USER=your_user
-   DB_PASSWORD=your_password
-   DB_HOST=localhost
-   DB_PORT=5432
-   DB_NAME=your_db_name
+
+Create a `.env` file in the root folder with your PostgreSQL credentials:
+```env
+DB_USER=your_user
+DB_PASSWORD=your_password
+DB_HOST=localhost
+DB_PORT=5432
+DB_DATABASE=your_db_name
+```
+
+> **Note:** These are generic instructions for a local PostgreSQL setup. The project is currently configured to run against a cloud-hosted database (Supabase) — see the **Cloud Database Migration** section below for the credentials format actually in use.
 
 4. **Execute the pipeline:**
 ```bash
-   python main.py
-``` 
+python main.py
+```
+
+---
 
 ## Orchestration
 
-The pipeline now runs automated and orchestrated via Apache Airflow (Docker), instead of
-being triggered manually via `python main.py`.
+Building on the local setup above, the pipeline now runs automated and orchestrated via Apache Airflow (Docker), instead of being triggered manually via `python main.py`.
 
 - **Schedule:** runs automatically once every 24 hours (`@daily`)
-- **Tasks:** Extract → Transform → Load, each isolated with its own retry logic and
-  execution history, visible in the Airflow UI
-- **Resilience:** if the extract step fails (e.g., live API access is limited), the
-  pipeline continues automatically using the last valid local snapshot, instead of
-  stopping the whole process
-- **Manual runs:** can also be triggered on-demand from the Airflow UI at any time,
-  independent of the daily schedule
+- **Tasks:** Extract → Transform → Load, each isolated with its own retry logic and execution history, visible in the Airflow UI
+- **Resilience:** if the extract step fails (e.g., live API access is limited), the pipeline continues automatically using the last valid local snapshot, instead of stopping the whole process
+- **Manual runs:** can also be triggered on-demand from the Airflow UI at any time, independent of the daily schedule
 
 Run locally with:
-\`\`\`bash
+```bash
 docker compose up airflow-init
 docker compose up -d
-\`\`\`
-Then visit `localhost:8080` to view, activate, and trigger the DAG
-(`world_cup_etl_pipeline`).
+```
+Then visit `localhost:8080` to view, activate, and trigger the DAG (`world_cup_etl_pipeline`).
+
+---
 
 ## Cloud Database Migration
 
-The PostgreSQL database has been migrated from a local instance to a managed cloud
-instance on **Supabase**, making the pipeline fully deployable and accessible from
-anywhere, not just the local machine it was built on.
+Alongside orchestration, the PostgreSQL database itself has been migrated from a local instance to a managed cloud instance on **Supabase**, making the pipeline fully deployable and accessible from anywhere, not just the local machine it was built on.
 
-- **Connection method:** Session Pooler (IPv4-compatible), instead of Supabase's default
-  direct connection, which is IPv6-only and can fail on networks without IPv6 support.
-- **Impact on orchestration:** Removes the need for local-network workarounds
-  (e.g., `host.docker.internal`) previously required for the Airflow containers to reach
-  a locally-hosted database — the cloud endpoint is reachable identically from any
-  environment.
-- **Schema:** The same normalized Star Schema (`echipe`, `meciuri_world_cup`) was
-  recreated on the cloud instance via Supabase's SQL Editor, using the existing
-  `upgrade_baza_date.sql` script — no changes to the data model itself.
+- **Connection method:** Session Pooler (IPv4-compatible), instead of Supabase's default direct connection, which is IPv6-only and can fail on networks without IPv6 support.
+- **Impact on orchestration:** Removes the need for local-network workarounds (e.g., `host.docker.internal`) previously required for the Airflow containers to reach a locally-hosted database — the cloud endpoint is reachable identically from any environment.
+- **Schema:** The same normalized Star Schema (`echipe`, `meciuri_world_cup`) was recreated on the cloud instance via Supabase's SQL Editor, using the existing `upgrade_baza_date.sql` script — no changes to the data model itself.
 
-Update your `.env` (and, if running via Airflow, the `docker-compose.yaml` environment
-variables) with your own Supabase Session Pooler credentials:
+Update your `.env` (and, if running via Airflow, the `docker-compose.yaml` environment variables) with your own Supabase Session Pooler credentials:
 
 ```env
 DB_USER=postgres.<your-project-ref>
@@ -263,3 +260,5 @@ DB_PASSWORD=<your-database-password>
 DB_HOST=aws-0-<region>.pooler.supabase.com
 DB_PORT=5432
 DB_DATABASE=postgres
+```
+```
