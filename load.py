@@ -54,19 +54,17 @@ def incarca_date_in_sql(df_intrare=None):
         # Open a secure database transaction block using context manager
         with engine.begin() as conexiune:
             
-            # Defensive DDL initialization: drop and recreate structural rules
-            conexiune.execute(text("DROP TABLE IF EXISTS meciuri_world_cup CASCADE;"))
-            conexiune.execute(text("DROP TABLE IF EXISTS echipe CASCADE;"))
-            
+            # Idempotent DDL: create tables only if they don't already exist,
+            # instead of destroying and rebuilding them on every run
             conexiune.execute(text("""
-                CREATE TABLE echipe (
+                CREATE TABLE IF NOT EXISTS echipe (
                     id_echipa SERIAL PRIMARY KEY,
                     nume_echipa VARCHAR(100) UNIQUE NOT NULL
                 );
             """))
             
             conexiune.execute(text("""
-                CREATE TABLE meciuri_world_cup (
+                CREATE TABLE IF NOT EXISTS meciuri_world_cup (
                     id_meci INT PRIMARY KEY,
                     data_meci DATE,
                     faza_competitie VARCHAR(50),
@@ -83,8 +81,16 @@ def incarca_date_in_sql(df_intrare=None):
                 );
             """))
 
-            # Bulk insert unique records into the dimension table. IDs will auto-generate.
-            df_echipe.to_sql('echipe', conexiune, if_exists='append', index=False)
+            # Idempotent upsert: insert new teams, silently skip ones that already exist
+            # (nume_echipa is UNIQUE, so a plain append would crash on a second run)
+            conexiune.execute(
+                text("""
+                    INSERT INTO echipe (nume_echipa)
+                    VALUES (:nume_echipa)
+                    ON CONFLICT (nume_echipa) DO NOTHING;
+                """),
+                df_echipe.to_dict(orient="records")
+            )
             
             # Fetch the database-assigned Serial IDs back into memory for cross-mapping
             echipe_salvate = pd.read_sql("SELECT id_echipa, nume_echipa FROM echipe", conexiune)
@@ -117,8 +123,33 @@ def incarca_date_in_sql(df_intrare=None):
                 'goluri_oaspete', 'eficienta_atac', 'meci_cu_prelungiri', 'scor_final_detaliat'
             ]]
             
-            # Bulk insert the relational facts into the final secured table
-            df_meciuri_final.to_sql('meciuri_world_cup', conexiune, if_exists='append', index=False)
+            # Idempotent upsert: insert new matches, UPDATE existing ones if data changed
+            # (e.g., a score correction) instead of failing or duplicating on id_meci
+            conexiune.execute(
+                text("""
+                    INSERT INTO meciuri_world_cup (
+                        id_meci, data_meci, faza_competitie, status,
+                        id_echipa_gazda, id_echipa_oaspete, goluri_gazda,
+                        goluri_oaspete, eficienta_atac, meci_cu_prelungiri, scor_final_detaliat
+                    ) VALUES (
+                        :id_meci, :data_meci, :faza_competitie, :status,
+                        :id_echipa_gazda, :id_echipa_oaspete, :goluri_gazda,
+                        :goluri_oaspete, :eficienta_atac, :meci_cu_prelungiri, :scor_final_detaliat
+                    )
+                    ON CONFLICT (id_meci) DO UPDATE SET
+                        data_meci = EXCLUDED.data_meci,
+                        faza_competitie = EXCLUDED.faza_competitie,
+                        status = EXCLUDED.status,
+                        id_echipa_gazda = EXCLUDED.id_echipa_gazda,
+                        id_echipa_oaspete = EXCLUDED.id_echipa_oaspete,
+                        goluri_gazda = EXCLUDED.goluri_gazda,
+                        goluri_oaspete = EXCLUDED.goluri_oaspete,
+                        eficienta_atac = EXCLUDED.eficienta_atac,
+                        meci_cu_prelungiri = EXCLUDED.meci_cu_prelungiri,
+                        scor_final_detaliat = EXCLUDED.scor_final_detaliat;
+                """),
+                df_meciuri_final.to_dict(orient="records")
+            )
             
         print(f"[Load] Success! Relational database updated. Loaded {len(df_echipe)} teams and {len(df)} matches.")
         return True

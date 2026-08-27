@@ -30,9 +30,15 @@ def transforma_date_world_cup():
 
         # Navigate through the JSON structure to the main key containing the matches list
         lista_meciuri = date_brute['matches']
+
+        # Keep only matches that have actually been played - scheduled/future fixtures
+        # (status TIMED, SCHEDULED, etc.) have no real score yet, so they don't belong
+        # in an analytics dataset built around goals scored and match outcomes.
+        lista_meciuri = [meci for meci in lista_meciuri if meci['status'] == 'FINISHED']
+
         meciuri_curate = []
 
-        print(f"[Transform] Processing {len(lista_meciuri)} matches found in the file...")
+        print(f"[Transform] Processing {len(lista_meciuri)} finished matches found in the file...")
 
         # Iterate through each match to flatten the nested JSON dictionary structure
         for meci in lista_meciuri:

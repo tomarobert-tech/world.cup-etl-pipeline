@@ -262,3 +262,28 @@ DB_PORT=5432
 DB_DATABASE=postgres
 ```
 ```
+```
+## Testing & Data Quality
+
+The pipeline now includes an automated pytest suite (`test_pipeline.py`) validating data
+quality after each transform run — schema shape, null checks on critical columns, numeric
+type validation, and duplicate detection.
+
+Writing these tests surfaced a real data issue: scheduled/future matches (status `TIMED`)
+were being processed alongside finished matches, producing `NULL` scores and nonsensical
+computed fields (e.g., `scor_final_detaliat` showing "None-None"). Fixed by filtering to
+`status == 'FINISHED'` early in `transform.py`, before any downstream calculations.
+
+Run the tests with:
+\`\`\`bash
+pip install pytest
+pytest test_pipeline.py -v
+\`\`\`
+
+## Idempotent Loading
+
+The load phase now uses `INSERT ... ON CONFLICT` (upsert) instead of dropping and
+recreating the tables on every run. Running the pipeline multiple times updates existing
+records (e.g., a corrected score) and inserts only genuinely new matches, without
+duplicating data or destroying the schema between runs — safe for the daily automated
+Airflow schedule.
