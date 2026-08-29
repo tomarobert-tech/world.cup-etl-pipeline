@@ -122,7 +122,12 @@ def incarca_date_in_sql(df_intrare=None):
                 'id_echipa_gazda', 'id_echipa_oaspete', 'goluri_gazda', 
                 'goluri_oaspete', 'eficienta_atac', 'meci_cu_prelungiri', 'scor_final_detaliat'
             ]]
-            
+            # Full-refresh clear: transform.py produces the COMPLETE current snapshot
+            # on every run (not incremental deltas), so stale rows that no longer exist
+            # in the source (e.g., matches later filtered out) must be removed here -
+            # upsert alone can only add/update, never delete orphaned rows.
+            conexiune.execute(text("DELETE FROM meciuri_world_cup;"))
+
             # Idempotent upsert: insert new matches, UPDATE existing ones if data changed
             # (e.g., a score correction) instead of failing or duplicating on id_meci
             conexiune.execute(

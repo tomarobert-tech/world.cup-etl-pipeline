@@ -1,6 +1,6 @@
 # World Cup 2026 End-to-End Data Engineering & BI Pipeline
 
-An end-to-end Data Engineering project that simulates a production-ready hybrid ETL pipeline. The system extracts World Cup match data from a REST API, processes and cleans it using Python, loads it into a PostgreSQL relational database, and visualizes key performance metrics via a premium Power BI Dashboard.
+An end-to-end Data Engineering project that implements a production-style ETL pipeline. The system extracts World Cup match data from a REST API, processes and cleans it using Python, loads it into a PostgreSQL relational database, and visualizes key performance metrics via a Power BI Dashboard.
 
 ---
 
@@ -41,6 +41,7 @@ The pipeline follows a simple 3-step ETL process:
 * **Database & ORM:** PostgreSQL / SQLAlchemy
 * **Cloud Database:** Supabase (managed PostgreSQL, IPv4 Session Pooler)
 * **Orchestration:** Apache Airflow (Docker) — automated daily scheduling, retries, and execution history
+* **Testing:** pytest (data quality checks)
 * **Visualization:** Power BI Desktop (Dark Mode, Containerized Layout)
 * **Environment & Security:** `python-dotenv` for isolating API credentials
 
@@ -50,16 +51,17 @@ The pipeline follows a simple 3-step ETL process:
 
 ### 1. Extract
 * Designed to connect to a commercial football REST API (`football-data.org`) to fetch raw match schedules and results in JSON format.
-* **Hybrid/Mock Implementation:** Since live Cup data is locked behind premium API tiers, the pipeline includes a fully-tested fallback mechanism that loads local raw JSON snapshots from the `data_raw/` directory, ensuring seamless offline execution.
+* **Hybrid/Mock Implementation:** Since live Cup data is locked behind premium API tiers, the pipeline includes a fallback mechanism that loads local raw JSON snapshots from the `data_raw/` directory, so it can keep running with the last known data if the live API is unavailable.
 
 ### 2. Transform (Feature Engineering)
 * Cleans data types and standardizes naming conventions using **Pandas**.
+* Filters out matches that haven't been played yet (status other than `FINISHED`), so only real results are analyzed.
 * Computes business metrics such as **Attack Efficiency** (`eficienta_atac`), which tracks team goals scored.
-* Implements dynamic conditional logic to flag tight knockout matches that went into extra time or penalties (`meci_cu_prelungiri`).
+* Implements conditional logic to flag knockout-stage matches that went into extra time or penalties (`meci_cu_prelungiri`). The current dataset only contains finished group-stage matches (the tournament's knockout stage hasn't been played yet), so this logic is built and tested but hasn't been exercised on real knockout data yet — it will apply automatically once those matches are marked `FINISHED`.
 
 ### 3. Load
 * Connects securely to a PostgreSQL database using `SQLAlchemy` (originally a local instance, now migrated to a managed cloud instance — see **Cloud Database Migration** below).
-* Automates database connection pooling and executes efficient data loading into relational schemas.
+* Uses SQLAlchemy's connection pooling for efficient database writes.
 
 ---
 
@@ -81,7 +83,7 @@ ORDER BY m.eficienta_atac DESC
 LIMIT 5;
 ```
 
-### 2. Avarage goals scored by competition phase
+### 2. Average goals scored by competition phase
 ```sql
 SELECT  
     faza_competitie,
@@ -124,7 +126,7 @@ SELECT * FROM meciuri_rankate
 WHERE pozitie_top <= 2;
 ```
 
-### 5. Cumulative Team Performance Ledger (Aggregates and merges separate metrics for home and away profiles into a unified database leaderboard, demonstrating advanced dataset blending without data loss.)
+### 5. Cumulative Team Performance Ledger (Aggregates and merges separate metrics for home and away profiles into a unified database leaderboard, demonstrating dataset blending without data loss.)
 ```sql
 WITH goluri_acasa AS (
     SELECT id_echipa_gazda AS id_echipa, SUM(goluri_gazda) AS goluri FROM meciuri_world_cup GROUP BY id_echipa_gazda
@@ -146,7 +148,7 @@ To implement industry best practices and ensure data integrity, the PostgreSQL d
 
 ### Schema Overview
 - **Dimension Table (`echipe`):** Stores unique participating countries to eliminate data redundancy and prevent text-spelling duplication.
-- **Fact Table (`meciuri_world_cup`):** Stores analytical metrics and match events, utilizing optimized numeric `FOREIGN KEY` constraints pointing to the teams table.
+- **Fact Table (`meciuri_world_cup`):** Stores analytical metrics and match events, utilizing numeric `FOREIGN KEY` constraints pointing to the teams table.
 
 ### Relational Database Diagram
 ```
@@ -184,12 +186,12 @@ To implement industry best practices and ensure data integrity, the PostgreSQL d
 
 ## Power BI Business Insights & Analytics
 
-The interactive dashboard transforms raw match data into actionable sports analytics, focusing on team performance, tournament dynamics, and match intensity:
+The interactive dashboard turns raw match data into sports analytics, focusing on team performance and tournament dynamics:
 
-* **Top Performing Teams & Attack Efficiency:** Evaluates which countries dominated the tournament by aggregating goals scored (`eficienta_atac`) per match. This highlights the most explosive offenses and teams with the highest tactical consistency.
-* **Match Intensity & Extra-Time Analytics:** Uses conditional logic fields (`meci_cu_prelungiri`) to isolate high-pressure games. This allows analysts to filter and analyze knockout stage drama, tracking how many games required overtimes or penalty shootouts.
-* **Home vs. Away Performance Matrix:** Compares team statistics based on their stadium designation (`echipa_gazda` vs. `echipa_oaspeti`), revealing structural patterns in scoring trends and tournament advantages.
-* **Dynamic Tournament Slicers:** Features advanced filtering components that let users instantly slice data by specific teams or match types, turning static relational database rows into an intuitive discovery tool.
+* **Top Performing Teams & Attack Efficiency:** Evaluates which countries dominated the tournament by aggregating goals scored (`eficienta_atac`) per match.
+* **Match Intensity & Extra-Time Detection:** Flags matches that went to extra time or penalties (`meci_cu_prelungiri`). This currently applies to knockout-stage matches, which haven't been played yet in the tournament — the current dashboard reflects group-stage data only.
+* **Home vs. Away Performance Matrix:** Compares team statistics based on their stadium designation (`echipa_gazda` vs. `echipa_oaspete`), revealing scoring patterns and tournament advantages.
+* **Dynamic Tournament Slicers:** Lets users interactively filter by team or match type.
 
 ---
 
@@ -261,29 +263,23 @@ DB_HOST=aws-0-<region>.pooler.supabase.com
 DB_PORT=5432
 DB_DATABASE=postgres
 ```
-```
-```
+
+---
+
 ## Testing & Data Quality
 
-The pipeline now includes an automated pytest suite (`test_pipeline.py`) validating data
-quality after each transform run — schema shape, null checks on critical columns, numeric
-type validation, and duplicate detection.
+The pipeline includes an automated pytest suite (`test_pipeline.py`) that checks data quality after each transform run — schema shape, null checks on critical columns, numeric type validation, and duplicate detection.
 
-Writing these tests surfaced a real data issue: scheduled/future matches (status `TIMED`)
-were being processed alongside finished matches, producing `NULL` scores and nonsensical
-computed fields (e.g., `scor_final_detaliat` showing "None-None"). Fixed by filtering to
-`status == 'FINISHED'` early in `transform.py`, before any downstream calculations.
+Writing these tests surfaced a real data issue: scheduled/future matches (status `TIMED`) were being processed alongside finished matches, producing `NULL` scores and nonsensical computed fields (e.g., `scor_final_detaliat` showing "None-None"). Fixed by filtering to `status == 'FINISHED'` early in `transform.py`, before any downstream calculations.
 
 Run the tests with:
-\`\`\`bash
+```bash
 pip install pytest
 pytest test_pipeline.py -v
-\`\`\`
+```
 
 ## Idempotent Loading
 
-The load phase now uses `INSERT ... ON CONFLICT` (upsert) instead of dropping and
-recreating the tables on every run. Running the pipeline multiple times updates existing
-records (e.g., a corrected score) and inserts only genuinely new matches, without
-duplicating data or destroying the schema between runs — safe for the daily automated
-Airflow schedule.
+The load phase uses a full-refresh-then-upsert strategy inside a single database transaction: existing match rows are cleared and reloaded from the current transform output on every run, rather than relying on upsert alone.
+
+This matters because `transform.py` always produces the complete current snapshot (not incremental changes) — a plain `INSERT ... ON CONFLICT` would avoid duplicates, but could never remove rows that no longer belong (e.g., matches later excluded by the `FINISHED` filter above), leaving stale data behind indefinitely. Team records (`echipe`) are handled with a simpler upsert (`ON CONFLICT DO NOTHING`), since teams don't need to be removed between runs.
