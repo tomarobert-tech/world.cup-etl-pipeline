@@ -1,0 +1,8 @@
+version: 2
+
+models:
+  - name: mart_clasament_echipe
+    description: "Clasament pe echipe: puncte, golaveraj și goluri, din meciurile terminate."
+    columns:
+      - name: nume_echipa
+        tests: [unique, not_null]

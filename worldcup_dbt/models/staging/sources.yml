@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: worldcup
+    schema: public
+    tables:
+      - name: meciuri_world_cup
+      - name: echipe

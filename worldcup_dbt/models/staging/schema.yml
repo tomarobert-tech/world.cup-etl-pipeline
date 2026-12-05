@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: stg_meciuri
+    columns:
+      - name: id_meci
+        tests: [unique, not_null]
+      - name: status
+        tests:
+          - accepted_values:
+              values: ['FINISHED']
+      - name: goluri_gazda
+        tests: [not_null]
+      - name: goluri_oaspete
+        tests: [not_null]
+      - name: id_echipa_gazda
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_echipe')
+              field: id_echipa
+      - name: id_echipa_oaspete
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_echipe')
+              field: id_echipa
+
+  - name: stg_echipe
+    columns:
+      - name: id_echipa
+        tests: [unique, not_null]
+      - name: nume_echipa
+        tests: [unique, not_null]

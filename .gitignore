@@ -1,3 +1,9 @@
+profiles.yml
+target/
+dbt_packages/
+logs/
+.venv-dbt/
+.user.yml
 .env
 __pycache__/
 data_raw/

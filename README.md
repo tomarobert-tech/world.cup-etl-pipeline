@@ -283,3 +283,17 @@ pytest test_pipeline.py -v
 The load phase uses a full-refresh-then-upsert strategy inside a single database transaction: existing match rows are cleared and reloaded from the current transform output on every run, rather than relying on upsert alone.
 
 This matters because `transform.py` always produces the complete current snapshot (not incremental changes) — a plain `INSERT ... ON CONFLICT` would avoid duplicates, but could never remove rows that no longer belong (e.g., matches later excluded by the `FINISHED` filter above), leaving stale data behind indefinitely. Team records (`echipe`) are handled with a simpler upsert (`ON CONFLICT DO NOTHING`), since teams don't need to be removed between runs.
+
+
+## Transformation layer (dbt)
+
+The Python ETL loads raw match and team data into PostgreSQL; dbt handles the
+transformations on top (ELT):
+
+- **Staging models** (`stg_meciuri`, `stg_echipe`): clean, typed views over the raw tables
+- **Mart model** (`mart_clasament_echipe`): team standings with points, goal difference and goals ranking
+- **15 schema tests**: uniqueness, nulls, referential integrity (match → team) and accepted match status
+
+![dbt lineage](docs_lineage.png)
+
+Run: `dbt run && dbt test`
